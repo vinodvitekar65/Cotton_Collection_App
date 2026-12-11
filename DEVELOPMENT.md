@@ -13,7 +13,7 @@ Last updated: 2026-12-11
 - Supabase workspace, auth, outbox sync, Realtime refresh, and local historical-data bootstrap are implemented in source; authenticated two-device behavior has not been independently verified here.
 - Last source checks before the 2026-12-11 config-only changes: `npm run typecheck` passed and `npm test` passed with 39 tests. Android JS export passed after rerunning with normal Windows temp-folder access.
 - No APK was produced for the December 2026 source changes. Earlier EAS build quota was exhausted in November, and the attempted local Gradle build stopped during SDK/NDK installation. Retry a build after Android tools finish installing or EAS quota is available.
-- Current checkout has local changes prepared for Git, but no GitHub remote is configured. The user supplied `https://github.com/vinodvitekar65/my_repo.git` and requested a repository rename; publishing/renaming is pending GitHub destination/authentication setup.
+- The project documentation and source have been pushed to the user's GitHub repository. GitHub now displays the repository as `Cotton_Collection_App`.
 
 ## Architecture
 
@@ -152,10 +152,10 @@ Last recorded source verification before the app label/version code edit: TypeSc
 ## GitHub publishing status
 
 - Local branch: `master`.
-- User supplied `https://github.com/vinodvitekar65/my_repo.git`. The GitHub repository currently exists, is public, and has a `main` branch with one initial README commit.
-- The local project history and remote's README-only history are distinct; preserve the remote initial commit by merging the histories before pushing project files to `main`.
-- Current project edits have been staged locally. `.env`, `credentials.json`, signing keys, `android/`, `dist/`, and `.idea/` are ignored.
-- User asked to rename the GitHub repository; the requested name is assumed to be `cotton-collection`, matching the app label. GitHub rename and push are not yet complete. The Git author email is configured, but the local name remains the placeholder `Your Name`; use the GitHub profile name `Vinod Vitekar` when creating the upload commit.
+- GitHub repository: `https://github.com/vinodvitekar65/Cotton_Collection_App` (public).
+- The initial README-only remote history was merged with the project history and pushed to `main` at commit `8e7ac08`.
+- `.env`, `credentials.json`, signing keys, `android/`, `dist/`, and `.idea/` are ignored.
+- Git author is configured as `Vinod Vitekar` (`vinod.quadsynctechsolutions@gmail.com`).
 
 ## Test inventory
 

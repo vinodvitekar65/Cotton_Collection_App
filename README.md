@@ -128,4 +128,4 @@ Current app label is **Cotton Collection**, and `android.versionCode` is set to 
 - The source contains Yesni, workspace, sync, analytics/report refresh, and labourer profile functionality.
 - The latest source passes TypeScript and 39 automated tests (see `DEVELOPMENT.md` for the latest verified commands and build status).
 - A new APK containing the recent historical-data bootstrap and version/name changes has **not** been generated yet.
-- GitHub source repository: `https://github.com/vinodvitekar65/my_repo.git` (the user-requested rename to `cotton-collection` is pending).
+- GitHub source repository: `https://github.com/vinodvitekar65/Cotton_Collection_App`.
