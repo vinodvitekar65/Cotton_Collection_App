@@ -13,12 +13,14 @@ import { assignLabourer, createLabourer, listLabourers, listUnassignedLabourers,
 import { useFarmStore } from '@/src/features/farms/store';
 import type { Labourer, LabourerInput } from '@/src/features/farms/types';
 import { colors } from '@/src/theme/colors';
+import { useSyncedDataRevision } from '@/src/features/sync/revision';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const newForm = (): LabourerInput => ({ fullName: '', mobileNumber: '', joiningDate: today(), photoUri: '', notes: '', rateOverride: undefined });
 
 export default function LabourersScreen() {
   const { t } = useTranslation();
+  const syncRevision = useSyncedDataRevision();
   const router = useRouter();
   const { farms, activeFarmId, refresh: refreshFarms } = useFarmStore();
   const activeFarm = farms.find((farm) => farm.id === activeFarmId);
@@ -37,7 +39,7 @@ export default function LabourersScreen() {
     setLabourers(rows);
     setUnassigned(candidates);
   }, [activeFarmId, refreshFarms]);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); }, [load,syncRevision]));
 
   const submit = async () => {
     if (!activeFarmId) return;
@@ -123,7 +125,7 @@ export default function LabourersScreen() {
       <View style={styles.listHeading}><Text style={styles.sectionTitle}>{t('worker.roster')}</Text><Text style={styles.count}>{labourers.length}</Text></View>
       {labourers.length ? <View style={styles.sectionCard}>{labourers.map((worker, index) => <View key={worker.id} style={[styles.workerRow, index > 0 && styles.divider]}>
         {worker.photo_uri ? <Image source={{ uri: worker.photo_uri }} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.initial}>{worker.full_name.slice(0, 1).toUpperCase()}</Text></View>}
-        <View style={{ flex: 1 }}><Text style={styles.workerName}>{worker.full_name}</Text><Text style={styles.muted}>{worker.mobile_number || t('worker.noMobile')} · {worker.farm_active ? t('worker.active') : t('worker.inactive')}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${worker.full_name} ${t('worker.profile')}`} style={{ flex: 1 }} onPress={() => router.push({ pathname: '/labourer-profile', params: { labourerId: worker.id, farmId: activeFarmId } })}><Text style={styles.workerName}>{worker.full_name}</Text><Text style={styles.muted}>{worker.mobile_number || t('worker.noMobile')} · {worker.farm_active ? t('worker.active') : t('worker.inactive')} · {t('worker.profile')}</Text></Pressable>
         <Pressable style={styles.smallAction} onPress={() => beginEdit(worker)}><Text style={styles.link}>{t('common.edit')}</Text></Pressable>
         <Pressable style={styles.smallAction} onPress={() => toggleActive(worker)}><Text style={[styles.link, !worker.farm_active && styles.green]}>{worker.farm_active ? t('worker.pause') : t('worker.resume')}</Text></Pressable>
       </View>)}</View> : <View style={styles.empty}><UsersRound color={colors.muted} size={24} /><Text style={styles.emptyText}>{t('worker.noWorkers')}</Text></View>}

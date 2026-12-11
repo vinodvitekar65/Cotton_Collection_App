@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import type { Season } from '@/src/features/farms/types';
 import { getDailySeries, getPeriodFinancials, getTopLabourers } from '@/src/features/analytics/repository';
 import type { PeriodFinancials, TimePoint, TopLabourer } from '@/src/features/analytics/repository';
 import { colors } from '@/src/theme/colors';
+import { useSyncedDataRevision } from '@/src/features/sync/revision';
 
 type Range='today'|'week'|'month'|'season'|'custom';
 function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -21,9 +22,10 @@ function kg(n:number){return `${(n/1000).toLocaleString(undefined,{maximumFracti
 function money(n:number){return `₹${(n/100).toLocaleString(undefined,{maximumFractionDigits:2})}`;}
 
 export default function AnalyticsScreen(){
+  const syncRevision=useSyncedDataRevision();
   const {t}=useTranslation();const router=useRouter();const {activeFarmId,farms}=useFarmStore();const farm=farms.find(x=>x.id===activeFarmId);
   const [range,setRange]=useState<Range>('week');const [customStart,setCustomStart]=useState(daysAgo(6));const [customEnd,setCustomEnd]=useState(today());
-  const [seasons,setSeasons]=useState<Season[]>([]);const [selectedSeason,setSelectedSeason]=useState('');const [financials,setFinancials]=useState<PeriodFinancials|null>(null);const [series,setSeries]=useState<TimePoint[]>([]);const [top,setTop]=useState<TopLabourer[]>([]);const [loading,setLoading]=useState(false);
+  const [seasons,setSeasons]=useState<Season[]>([]);const [selectedSeason,setSelectedSeason]=useState('');const [financials,setFinancials]=useState<PeriodFinancials|null>(null);const [series,setSeries]=useState<TimePoint[]>([]);const [top,setTop]=useState<TopLabourer[]>([]);const [loading,setLoading]=useState(false);const hasData=useRef(false);
   const currentSeason=seasons.find(s=>s.id===selectedSeason)??seasons.find(s=>s.is_active)??seasons[0];
   const period=useMemo(()=>{
     if(range==='today')return [today(),today()];if(range==='week')return [daysAgo(6),today()];
@@ -31,12 +33,13 @@ export default function AnalyticsScreen(){
     if(range==='season'&&currentSeason)return [currentSeason.start_date,currentSeason.end_date];
     return [customStart,customEnd];
   },[range,currentSeason,customStart,customEnd]);
+  useEffect(()=>{let alive=true;setSeasons([]);setSelectedSeason('');hasData.current=false;setSeries([]);setTop([]);setFinancials(null);if(activeFarmId)void listSeasons(activeFarmId).then(items=>{if(alive){setSeasons(items);setSelectedSeason(items.find(s=>s.is_active)?.id??items[0]?.id??'');}});return()=>{alive=false;};},[activeFarmId]);
   const load=useCallback(async()=>{
-    if(!activeFarmId){setSeries([]);setTop([]);return;}setLoading(true);
-    try{const [rows,leaders,seasonList,finance]=await Promise.all([getDailySeries(activeFarmId,period[0],period[1]),getTopLabourers(activeFarmId,10,period[0],period[1]),listSeasons(activeFarmId),getPeriodFinancials(activeFarmId,period[0],period[1])]);setFinancials(finance);setSeries(rows);setTop(leaders);setSeasons(seasonList);if(!selectedSeason){setSelectedSeason(seasonList.find(s=>s.is_active)?.id??seasonList[0]?.id??'');}}
+    if(!activeFarmId){setSeries([]);setTop([]);setFinancials(null);hasData.current=false;return;}if(!hasData.current)setLoading(true);
+    try{const [rows,leaders,finance]=await Promise.all([getDailySeries(activeFarmId,period[0],period[1]),getTopLabourers(activeFarmId,10,period[0],period[1]),getPeriodFinancials(activeFarmId,period[0],period[1])]);setFinancials(finance);setSeries(rows);setTop(leaders);hasData.current=true;}
     finally{setLoading(false);}
-  },[activeFarmId,period,selectedSeason]);
-  useFocusEffect(useCallback(()=>{void load();},[load]));
+  },[activeFarmId,period]);
+  useFocusEffect(useCallback(()=>{void load();},[load,syncRevision]));
   const periodTotal=series.reduce((a,x)=>a+x.weight_grams,0);const peak=series.reduce((a,x)=>Math.max(a,x.weight_grams),0);const avg=series.length?Math.round(periodTotal/series.length):0;
   const filters:[Range,string][]=[['today',t('analytics.todayFilter')],['week',t('analytics.weekFilter')],['month',t('analytics.monthFilter')],['season',t('analytics.seasonFilter')],['custom',t('analytics.customFilter')]];
   return <ScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -45,7 +48,7 @@ export default function AnalyticsScreen(){
     <View style={styles.filters}>{filters.map(([key,label])=><Pressable key={key} onPress={()=>setRange(key)} style={[styles.filter,range===key&&styles.filterSelected]}><Text style={[styles.filterText,range===key&&styles.filterTextSelected]}>{label}</Text></Pressable>)}</View>
     {range==='season'&&seasons.length>0?<ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.seasonStrip}>{seasons.map(s=><Pressable key={s.id} onPress={()=>setSelectedSeason(s.id)} style={[styles.seasonChip, (currentSeason?.id===s.id)&&styles.filterSelected]}><Text style={styles.seasonText}>{s.name}</Text></Pressable>)}</ScrollView>:null}
     {range==='custom'?<View style={styles.custom}><DateField label={t('payment.date')} value={customStart} onChange={setCustomStart}/><DateField label={t('payment.date')} value={customEnd} onChange={setCustomEnd}/></View>:null}
-    {loading?<ActivityIndicator color={colors.primary} style={{marginTop:25}}/>:<>
+    {loading&&!hasData.current?<ActivityIndicator color={colors.primary} style={{marginTop:25}}/>:<>
       <View style={styles.summary}><Metric label={t('collection.total')} value={kg(periodTotal)}/><Metric label={t('analytics.average')} value={kg(avg)}/><Metric label={t('analytics.pending')} value={money(financials?.pendingPaise??0)}/><Metric label={t('analytics.earnings')} value={money(financials?.earningsPaise??0)}/><Metric label={t('analytics.paid')} value={money(financials?.paidPaise??0)}/><Metric label={t('analytics.highest')} value={kg(peak)}/></View>
       <Text style={styles.section}>{t('analytics.daily')}</Text>
       <View style={styles.panel}>{series.length?<CollectionLineChart data={series}/>:<Text style={styles.empty}>{t('analytics.noData')}</Text>}</View>

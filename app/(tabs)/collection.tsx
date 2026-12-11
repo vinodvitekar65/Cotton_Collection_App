@@ -8,7 +8,7 @@ import { DateField } from '@/src/components/DateField';
 import { Field } from '@/src/components/Field';
 import { PageHeader } from '@/src/components/PageHeader';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { getCollectionForDate, listCollectionWorkers, listRecentCollectionDays, saveCollectionDay, deleteCollectionEntry } from '@/src/features/collection/repository';
+import { getCollectionForDate, listCollectionWorkers, listRecentCollectionDays, listYesnis, saveCollectionDay, deleteCollectionEntry } from '@/src/features/collection/repository';
 import type { CollectionDay, CollectionWorker } from '@/src/features/collection/types';
 import { useFarmStore } from '@/src/features/farms/store';
 import { listSeasons } from '@/src/features/farms/repository';
@@ -16,6 +16,7 @@ import type { Season } from '@/src/features/farms/types';
 import { calculateEarningsPaise, findSeasonForDate, kilogramsToGrams, resolveRatePerKgPaise, rupeesToPaise } from '@/src/domain/collection';
 import { isIsoDate } from '@/src/domain/dates';
 import { colors } from '@/src/theme/colors';
+import { useSyncedDataRevision } from '@/src/features/sync/revision';
 
 type FormRow = CollectionWorker & { weightKg: string; existingEntryId?: string; savedRatePaise?: number };
 type RecentDay = { id: string; collection_date: string; unassigned_weight_grams: number; total_weight_grams: number; entry_count: number; total_earnings_paise: number };
@@ -31,6 +32,7 @@ function money(paise: number) { return `₹${asRupees(paise)}`; }
 
 export default function CollectionScreen() {
   const { t } = useTranslation();
+  const syncRevision = useSyncedDataRevision();
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: string }>();
   const { farms, activeFarmId, refresh: refreshFarms } = useFarmStore();
@@ -39,6 +41,8 @@ export default function CollectionScreen() {
   const [rows, setRows] = useState<FormRow[]>([]);
   const [day, setDay] = useState<CollectionDay | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
+  const [yesnis,setYesnis]=useState<Awaited<ReturnType<typeof listYesnis>>>([]);
+  const [selectedYesniId,setSelectedYesniId]=useState('');
   const [dailyRate, setDailyRate] = useState('');
   const [unassignedKg, setUnassignedKg] = useState('');
   const [notes, setNotes] = useState('');
@@ -58,14 +62,18 @@ export default function CollectionScreen() {
     const token = ++loadToken.current;
     setLoadingDate(true);
     try {
-      const [dayRecord, workerList, seasonList] = await Promise.all([
+      const [dayRecord, workerList, seasonList,yesniList] = await Promise.all([
         getCollectionForDate(farmId, date),
         workers ? Promise.resolve(workers) : listCollectionWorkers(farmId),
         listSeasons(farmId),
+        listYesnis(farmId),
       ]);
       if (token !== loadToken.current) return;
       setDay(dayRecord);
       setSeasons(seasonList);
+      setYesnis(yesniList);
+      const forDate=yesniList.find(y=>y.start_date<=date&&(!y.end_date||y.end_date>=date));
+      setSelectedYesniId(dayRecord?.yesni_id??forDate?.id??'');
       const workerById = new Map(workerList.map((worker) => [worker.id, worker]));
       for (const entry of dayRecord?.entries ?? []) {
         if (!workerById.has(entry.labourer_id)) workerById.set(entry.labourer_id, { id: entry.labourer_id, full_name: entry.labourer_name, rate_override_paise: null });
@@ -93,7 +101,7 @@ export default function CollectionScreen() {
     await loadDate(activeFarmId, collectionDate, workers);
   }, [activeFarmId, collectionDate, loadDate, refreshFarms]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); }, [load,syncRevision]));
 
   useEffect(() => {
     const date = Array.isArray(params.date) ? params.date[0] : params.date;
@@ -128,11 +136,12 @@ export default function CollectionScreen() {
   const save = async () => {
     if (!activeFarmId) return;
     if (!matchingSeason) { setError(t('collection.noSeason')); return; }
+    if(!selectedYesniId){setError(t('yesni.selectRequired'));return;}
     try {
       setSaving(true); setError(''); setSaved(false);
       const parsedUnassigned = unassignedKg.trim() ? kilogramsToGrams(unassignedKg, true) : 0;
       const entries = rows.filter((row) => row.weightKg.trim()).map((row) => ({ labourerId: row.id, weightGrams: kilogramsToGrams(row.weightKg) }));
-      await saveCollectionDay(activeFarmId, { collectionDate, unassignedWeightGrams: parsedUnassigned, dailyRatePaise: parsedRate(), notes, entries });
+      await saveCollectionDay(activeFarmId, { collectionDate, yesniId:selectedYesniId, unassignedWeightGrams: parsedUnassigned, dailyRatePaise: parsedRate(), notes, entries });
       setSaved(true);
       const [history] = await Promise.all([listRecentCollectionDays(activeFarmId), loadDate(activeFarmId, collectionDate)]);
       setRecent(history);
@@ -159,6 +168,9 @@ export default function CollectionScreen() {
         <DateField label={t('collection.date')} value={collectionDate} onChange={changeDate} />
         {loadingDate ? <ActivityIndicator color={colors.primary} style={styles.dateLoading} /> : null}
         {matchingSeason ? <Text style={styles.seasonLabel}>{t('collection.season')}: {matchingSeason.name}</Text> : <View style={styles.warning}><Text style={styles.warningTitle}>{t('collection.noSeason')}</Text><Text style={styles.warningText}>{t('collection.noSeasonBody')}</Text><Pressable onPress={() => router.push('/seasons')}><Text style={styles.link}>{t('collection.manageSeasons')}</Text></Pressable></View>}
+        <Text style={styles.seasonLabel}>{t('yesni.select')}</Text>
+        <View style={styles.yesniChoices}>{yesnis.filter(y=>y.start_date<=collectionDate&&(!y.end_date||y.end_date>=collectionDate)).map(y=><Pressable key={y.id} onPress={()=>{setSelectedYesniId(y.id);setSaved(false);}} style={[styles.yesniChip,selectedYesniId===y.id&&styles.yesniSelected]}><Text style={[styles.yesniText,selectedYesniId===y.id&&styles.yesniTextSelected]}>{y.name}</Text></Pressable>)}</View>
+        {!selectedYesniId?<Pressable onPress={()=>router.push('/yesnis')}><Text style={styles.link}>{t('yesni.createFirst')}</Text></Pressable>:null}
         <Field label={t('collection.unassigned')} value={unassignedKg} onChangeText={(value) => { setUnassignedKg(value); setSaved(false); }} placeholder="0.000" keyboardType="decimal-pad" />
         <Field label={t('collection.customRate')} value={dailyRate} onChangeText={(value) => { setDailyRate(value); setSaved(false); }} placeholder={money(Math.round(farm.default_rate_per_kg * 100))} keyboardType="decimal-pad" />
         <Text style={styles.hint}>{t('collection.rateHint')}</Text>
@@ -187,7 +199,7 @@ export default function CollectionScreen() {
         </View>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {saved ? <Text accessibilityLiveRegion="polite" style={styles.success}>{t('collection.saved')}</Text> : null}
-        <PrimaryButton title={saving ? '…' : t('collection.save')} onPress={() => void save()} disabled={saving || loadingDate || !matchingSeason} />
+        <PrimaryButton title={saving ? '…' : t('collection.save')} onPress={() => void save()} disabled={saving || loadingDate || !matchingSeason || !selectedYesniId} />
       </View>
       <View style={styles.historyHeading}><Text style={styles.historyTitle}>{t('collection.history')}</Text><Pressable accessibilityRole="button" onPress={() => router.push('/collection-history')}><Text style={styles.link}>{t('collection.viewAll')}</Text></Pressable></View>
       {recent.length ? recent.map((item) => <Pressable key={item.id} onPress={() => changeDate(item.collection_date)} style={[styles.historyCard, day?.id === item.id && styles.historySelected]}>
@@ -206,7 +218,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background }, content: { padding: 20, paddingTop: 58, paddingBottom: 36 },
   subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 7 }, dateLoading: { marginTop: -3, marginBottom: 12, alignSelf: 'flex-start' },
   farmBadge: { backgroundColor: colors.primarySoft, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 10, marginTop: 18 }, farmLabel: { color: colors.primary, fontWeight: '800', fontSize: 9, letterSpacing: 0.8 }, farmName: { color: colors.primaryDark, fontWeight: '700', fontSize: 14, marginTop: 3 },
-  formCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 17, padding: 15, marginTop: 14 }, seasonLabel: { color: colors.primary, fontSize: 12, fontWeight: '700', marginTop: -4, marginBottom: 14 }, warning: { borderColor: '#E5CC91', backgroundColor: '#FFF9E9', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 14 }, warningTitle: { color: '#795815', fontWeight: '700', fontSize: 13 }, warningText: { color: '#796B4E', fontSize: 12, lineHeight: 18, marginTop: 4 }, link: { color: colors.primary, fontWeight: '700', fontSize: 12, marginTop: 8 }, hint: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: -7, marginBottom: 12 },
+  formCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 17, padding: 15, marginTop: 14 }, seasonLabel: { color: colors.primary, fontSize: 12, fontWeight: '700', marginTop: -4, marginBottom: 14 }, yesniChoices:{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:-8,marginBottom:13},yesniChip:{paddingHorizontal:11,paddingVertical:8,borderRadius:18,borderWidth:1,borderColor:colors.border},yesniSelected:{backgroundColor:colors.primarySoft,borderColor:colors.primary},yesniText:{fontSize:11,color:colors.muted,fontWeight:'700'},yesniTextSelected:{color:colors.primary}, warning: { borderColor: '#E5CC91', backgroundColor: '#FFF9E9', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 14 }, warningTitle: { color: '#795815', fontWeight: '700', fontSize: 13 }, warningText: { color: '#796B4E', fontSize: 12, lineHeight: 18, marginTop: 4 }, link: { color: colors.primary, fontWeight: '700', fontSize: 12, marginTop: 8 }, hint: { color: colors.muted, fontSize: 11, lineHeight: 16, marginTop: -7, marginBottom: 12 },
   sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800', marginTop: 4, marginBottom: 9 }, entryRow: { paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }, workerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, workerName: { color: colors.text, fontSize: 14, fontWeight: '700' }, entryLine: { flexDirection: 'row', gap: 11, alignItems: 'flex-start' }, weightField: { flex: 1 }, rateInfo: { width: 116, paddingTop: 4 }, smallLabel: { color: colors.muted, fontSize: 10 }, rateText: { color: colors.text, fontSize: 13, fontWeight: '700', marginVertical: 5 },
   summary: { backgroundColor: colors.background, borderRadius: 13, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 13 }, summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }, summaryLabel: { color: colors.muted, fontSize: 12 }, summaryValue: { color: colors.text, fontSize: 12, fontWeight: '600' }, summaryStrong: { color: colors.text, fontWeight: '800' }, error: { color: colors.danger, fontSize: 12, marginBottom: 10 }, success: { color: colors.primary, fontSize: 12, marginBottom: 10 },
   historyHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25, marginBottom: 10 }, historyTitle: { color: colors.text, fontSize: 18, fontWeight: '800' }, historyCard: { minHeight: 64, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 13, marginBottom: 9 }, historySelected: { borderColor: colors.primary }, historyDate: { color: colors.text, fontSize: 14, fontWeight: '700' }, historyWeight: { color: colors.primary, fontSize: 15, fontWeight: '800' },

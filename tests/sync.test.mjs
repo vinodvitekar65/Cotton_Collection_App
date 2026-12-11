@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isRemoteVersionNewer, orderOutbox } from '../src/domain/sync.ts';
+import { bootstrapEntityOrder, buildBootstrapQueueRows, formatSyncError, isRemoteVersionNewer, orderOutbox } from '../src/domain/sync.ts';
 
 const item=(id,entity_type,entity_id,payload={})=>({id,entity_type,entity_id,payload_json:JSON.stringify(payload)});
 
@@ -23,4 +23,26 @@ test('offline conflict checks select only a strictly newer cloud timestamp',()=>
   assert.equal(isRemoteVersionNewer('2026-11-04T09:59:59Z','2026-11-04T10:00:00Z'),false);
   assert.equal(isRemoteVersionNewer('2026-11-04T10:00:01Z','2026-11-04T10:00:00Z'),true);
   assert.equal(isRemoteVersionNewer('invalid','2026-11-04T10:00:00Z'),false);
+});
+
+test('sync errors preserve Supabase message, detail, hint and error code',()=>{
+  assert.equal(formatSyncError({message:'row-level security violation',details:'policy denied insert',hint:'check workspace membership',code:'42501'}),
+    'row-level security violation · policy denied insert · check workspace membership · Code: 42501');
+  assert.equal(formatSyncError(new Error('network unavailable')),'network unavailable');
+});
+
+test('existing local workspace data is bootstrapped for every shared entity exactly once per record',()=>{
+  assert.deepEqual(bootstrapEntityOrder,['farms','labourers','seasons','farm_labourers','farm_daily_rates','yesnis','collection_days','collection_entries','payments','payment_allocations']);
+  const rows=buildBootstrapQueueRows({
+    farms:[{id:'farm-1',farm_id:'farm-1'}],
+    labourers:[{id:'worker-1',farm_id:null}],
+    yesnis:[{id:'yesni-1',farm_id:'farm-1'}],
+    collection_days:[{id:'day-1',farm_id:'farm-1'}],
+    collection_entries:[{id:'entry-1',farm_id:'farm-1'}],
+    payments:[{id:'payment-1',farm_id:'farm-1'}],
+  });
+  assert.deepEqual(rows.map(({entity_type,entity_id})=>[entity_type,entity_id]),[
+    ['farms','farm-1'],['labourers','worker-1'],['yesnis','yesni-1'],['collection_days','day-1'],['collection_entries','entry-1'],['payments','payment-1'],
+  ]);
+  assert.equal(new Set(rows.map(row=>`${row.entity_type}:${row.entity_id}`)).size,rows.length);
 });

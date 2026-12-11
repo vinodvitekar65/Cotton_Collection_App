@@ -9,17 +9,19 @@ import { archiveFarm, createFarm, setFarmActive, updateFarm } from '@/src/featur
 import { useFarmStore } from '@/src/features/farms/store';
 import type { Farm, FarmInput } from '@/src/features/farms/types';
 import { colors } from '@/src/theme/colors';
+import { useSyncedDataRevision } from '@/src/features/sync/revision';
 
 const emptyForm: FarmInput = { name: '', location: '', description: '', defaultRatePerKg: 0 };
 
 export default function FarmsScreen() {
+  const syncRevision = useSyncedDataRevision();
   const { t } = useTranslation();
   const router = useRouter();
   const { farms, activeFarmId, refresh, selectFarm } = useFarmStore();
   const [form, setForm] = useState<FarmInput>(emptyForm);
   const [editing, setEditing] = useState<Farm | null>(null);
   const [error, setError] = useState('');
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh,syncRevision]));
 
   const submit = async () => {
     try {

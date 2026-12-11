@@ -152,6 +152,29 @@ export async function listLabourers(farmId: string) {
     WHERE fl.farm_id = ? ORDER BY l.full_name COLLATE NOCASE`, farmId);
 }
 
+export async function getLabourerFarmLedger(farmId: string, labourerId: string) {
+  const db = await getDatabase();
+  const labourer = await db.getFirstAsync<{id:string;full_name:string;mobile_number:string|null;joining_date:string;notes:string|null}>(
+    'SELECT id,full_name,mobile_number,joining_date,notes FROM labourers WHERE id=?', labourerId,
+  );
+  if (!labourer) return null;
+  const days = await db.getAllAsync<{collection_date:string;weight_grams:number;rate_per_kg_paise:number;earnings_paise:number;paid_paise:number;pending_paise:number;payment_status:'unpaid'|'partial'|'paid'}>(
+    `SELECT d.collection_date,e.weight_grams,e.rate_per_kg_paise,e.earnings_paise,
+      COALESCE(a.paid_paise,0) paid_paise,MAX(0,e.earnings_paise-COALESCE(a.paid_paise,0)) pending_paise,
+      CASE WHEN COALESCE(a.paid_paise,0)<=0 THEN 'unpaid' WHEN a.paid_paise>=e.earnings_paise THEN 'paid' ELSE 'partial' END payment_status
+     FROM collection_entries e JOIN collection_days d ON d.farm_id=e.farm_id AND d.id=e.collection_day_id
+     LEFT JOIN (SELECT a.farm_id,a.collection_entry_id,SUM(CASE WHEN p.reverses_payment_id IS NULL THEN a.amount_paise ELSE -a.amount_paise END) paid_paise
+       FROM payment_allocations a JOIN payments p ON p.farm_id=a.farm_id AND p.id=a.payment_id
+       GROUP BY a.farm_id,a.collection_entry_id) a ON a.farm_id=e.farm_id AND a.collection_entry_id=e.id
+     WHERE e.farm_id=? AND e.labourer_id=? ORDER BY d.collection_date DESC`, farmId, labourerId,
+  );
+  const payments = await db.getAllAsync<{payment_date:string;amount_paise:number;method:string;transaction_reference:string|null;reverses_payment_id:string|null}>(
+    'SELECT payment_date,amount_paise,method,transaction_reference,reverses_payment_id FROM payments WHERE farm_id=? AND labourer_id=? ORDER BY payment_date DESC,created_at DESC', farmId, labourerId,
+  );
+  const totals=days.reduce((sum,day)=>({weight_grams:sum.weight_grams+day.weight_grams,earnings_paise:sum.earnings_paise+day.earnings_paise,paid_paise:sum.paid_paise+day.paid_paise,pending_paise:sum.pending_paise+day.pending_paise}),{weight_grams:0,earnings_paise:0,paid_paise:0,pending_paise:0});
+  return {labourer,days,payments,totals,workingDays:days.length,averageGramsPerDay:days.length?totals.weight_grams/days.length:0};
+}
+
 export async function listUnassignedLabourers(farmId: string) {
   const db = await getDatabase();
   return db.getAllAsync<Pick<Labourer, 'id' | 'full_name' | 'mobile_number'>>(`SELECT l.id, l.full_name, l.mobile_number FROM labourers l

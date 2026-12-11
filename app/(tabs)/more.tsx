@@ -1,12 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight, Languages, Sprout, CalendarDays, ChartNoAxesCombined, FileText } from 'lucide-react-native';
+import { ChevronRight, Languages, Sprout, CalendarDays, ChartNoAxesCombined, FileText, RotateCcw, CircleUserRound } from 'lucide-react-native';
 import { colors } from '@/src/theme/colors';
 
 const items = [
+  { icon: CircleUserRound, title: 'profile', route: '/account' as const },
   { icon: Sprout, title: 'farms', route: '/farms' as const },
   { icon: CalendarDays, title: 'seasons', route: '/seasons' as const },
+  { icon: RotateCcw, title: 'yesni', route: '/yesnis' as const },
   { icon: ChartNoAxesCombined, title: 'analytics', route: '/analytics' as const },
   { icon: FileText, title: 'reports', route: '/reports' as const },
   { icon: Languages, title: 'settings', route: '/settings' as const },
@@ -21,7 +23,7 @@ export default function MoreScreen() {
     <Text style={styles.subtitle}>{t('pages.moreBody')}</Text>
     <View style={styles.list}>{items.map(({ icon: Icon, title, route }) => <Pressable key={title} onPress={() => router.push(route)} style={styles.row}>
       <View style={styles.icon}><Icon color={colors.primary} size={20} /></View>
-      <Text style={styles.rowTitle}>{title === 'analytics' ? t('analytics.title') : title === 'reports' ? t('reports.title') : t(`more.${title}`)}</Text>
+      <Text style={styles.rowTitle}>{title === 'analytics' ? t('analytics.title') : title === 'reports' ? t('reports.title') : title === 'yesni' ? t('yesni.title') : t(`more.${title}`)}</Text>
       <ChevronRight color={colors.muted} size={20} />
     </Pressable>)}</View>
   </ScrollView>;

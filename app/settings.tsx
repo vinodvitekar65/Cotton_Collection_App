@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Check, Cloud, HardDrive } from 'lucide-react-native';
+import { Check, Cloud, HardDrive, Users } from 'lucide-react-native';
 import { setAppLanguage } from '@/src/i18n';
 import { colors } from '@/src/theme/colors';
 
@@ -33,6 +33,7 @@ export default function SettingsScreen() {
     })}</View>
     {saved ? <Text accessibilityLiveRegion="polite" style={styles.confirmation}>{t('settings.languageSaved')}</Text> : null}
     <Pressable accessibilityRole="button" onPress={() => router.push('/account')} style={styles.cloudRow}><Cloud color={colors.primary} size={20} /><Text style={styles.cloudText}>{t('cloud.title')}</Text><Text style={styles.arrow}>›</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.push('/workspace')} style={styles.cloudRow}><Users color={colors.primary} size={20} /><Text style={styles.cloudText}>{t('workspace.title')}</Text><Text style={styles.arrow}>›</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={() => router.push('/backup')} style={styles.cloudRow}><HardDrive color={colors.primary} size={20} /><Text style={styles.cloudText}>{t('backup.title')}</Text><Text style={styles.arrow}>›</Text></Pressable>
     <Text style={styles.note}>₹ · kg</Text>
   </ScrollView>;

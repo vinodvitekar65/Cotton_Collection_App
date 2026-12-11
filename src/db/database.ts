@@ -1,26 +1,60 @@
 import * as SQLite from 'expo-sqlite';
 import { INITIAL_SCHEMA, LOCAL_MIGRATIONS, SCHEMA_VERSION } from './schema';
+import { backfillHistoricalYesnis } from './yesniMigration';
 
 const DATABASE_NAME = 'kapus-collection.db';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
 
 export function getDatabase() {
-  databasePromise ??= SQLite.openDatabaseAsync(DATABASE_NAME).then(async (db) => {
-    await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    await migrateDatabase(db);
-    return db;
-  });
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME).then(async (db) => {
+      try {
+        await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+        await migrateDatabase(db);
+        return db;
+      } catch (error) {
+        await db.closeAsync().catch(() => undefined);
+        throw error;
+      }
+    }).catch((error) => {
+      databasePromise = undefined;
+      throw error;
+    });
+  }
   return databasePromise;
 }
 
 export async function migrateDatabase(db:SQLite.SQLiteDatabase){
   let { user_version: version } = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;') ?? { user_version: 0 };
   if (version > SCHEMA_VERSION) throw new Error(`Local database version ${version} is newer than this app supports.`);
-  if (version === 0) { await db.execAsync(INITIAL_SCHEMA); version = 1; }
+  if (version === 0) {
+    await db.withTransactionAsync(async () => { await db.execAsync(INITIAL_SCHEMA); });
+    version = SCHEMA_VERSION;
+  }
   while (version < SCHEMA_VERSION) {
-    const migration = LOCAL_MIGRATIONS[version + 1];
+    const targetVersion = version + 1;
+    const migration = LOCAL_MIGRATIONS[targetVersion];
     if (!migration) throw new Error(`Missing local database migration ${version + 1}.`);
-    await db.execAsync(migration);
+    try {
+      await db.withTransactionAsync(async () => {
+        if (targetVersion === 4) {
+          const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(collection_days)');
+          if (!columns.some((column) => column.name === 'yesni_id')) {
+            await db.execAsync('ALTER TABLE collection_days ADD COLUMN yesni_id TEXT;');
+          }
+        }
+        // Create the Yesni table before querying it while migrating an older
+        // database. The backfill and schema change share one transaction, so
+        // an interrupted upgrade can safely retry without losing records.
+        await db.execAsync(migration);
+        if (targetVersion === 4) {
+          await backfillHistoricalYesnis(db);
+        }
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`SQLite migration v${targetVersion} failed: ${detail}`, { cause: error });
+    }
     version += 1;
   }
 }

@@ -13,6 +13,7 @@ import type { PaymentOverview, PaymentRecord, PaymentWorkerBalance } from '@/src
 import { useFarmStore } from '@/src/features/farms/store';
 import { paymentState } from '@/src/domain/payments';
 import { colors } from '@/src/theme/colors';
+import { useSyncedDataRevision } from '@/src/features/sync/revision';
 
 const zeroOverview: PaymentOverview = { totalEarningsPaise: 0, totalPaidPaise: 0, totalPendingPaise: 0, fullyPaidLabourers: 0, partiallyPaidLabourers: 0, unpaidLabourers: 0 };
 function money(paise: number) { return `₹${(paise / 100).toFixed(2)}`; }
@@ -21,6 +22,7 @@ function escapeHtml(value: string) { return value.replace(/[&<>"']/g, (char) => 
 
 export default function PaymentsScreen() {
   const { t } = useTranslation();
+  const syncRevision = useSyncedDataRevision();
   const router = useRouter();
   const { farms, activeFarmId, refresh: refreshFarms } = useFarmStore();
   const farm = farms.find((item) => item.id === activeFarmId);
@@ -41,7 +43,7 @@ export default function PaymentsScreen() {
       setWorkers(workerRows); setHistory(paymentRows); setOverview(summary);
     } finally { setLoading(false); }
   }, [activeFarmId, refreshFarms]);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { void load(); }, [load,syncRevision]));
 
   const confirmReverse = (payment: PaymentRecord) => Alert.alert(t('payment.reverseConfirm'), `${payment.labourer_name} · ${money(payment.amount_paise)}. ${t('payment.reverseBody')}`, [
     { text: t('common.cancel'), style: 'cancel' },

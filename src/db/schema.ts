@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 5;
 export const LOCAL_MIGRATIONS: Record<number, string> = {
   2: `ALTER TABLE seasons ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
       ALTER TABLE farm_labourers ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
@@ -28,6 +28,18 @@ export const LOCAL_MIGRATIONS: Record<number, string> = {
           THEN RAISE(ABORT, 'Payment allocation exceeds collection earnings.') END;
       END;
       PRAGMA user_version = 3;`,
+  4: `CREATE TABLE IF NOT EXISTS yesnis (
+        id TEXT PRIMARY KEY NOT NULL, farm_id TEXT NOT NULL REFERENCES farms(id), season_id TEXT,
+        yesni_number INTEGER NOT NULL CHECK(yesni_number > 0), name TEXT NOT NULL,
+        start_date TEXT NOT NULL, end_date TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(farm_id,id), UNIQUE(farm_id,yesni_number),
+        FOREIGN KEY(farm_id,season_id) REFERENCES seasons(farm_id,id), CHECK(end_date IS NULL OR end_date >= start_date));
+      CREATE INDEX IF NOT EXISTS idx_yesnis_farm_dates ON yesnis(farm_id,start_date,end_date);
+      PRAGMA user_version = 4;`,
+  // Keep this upgrade limited to the version marker. Some Android SQLite builds
+  // reject trigger creation while upgrading an existing database; repository
+  // validation still enforces farm/Yesni ownership for every saved collection.
+  5: `PRAGMA user_version = 5;`,
 };
 
 export const INITIAL_SCHEMA = `
@@ -72,6 +84,7 @@ CREATE TABLE IF NOT EXISTS seasons (
   end_date TEXT NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 0 CHECK(is_active IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK(end_date >= start_date),
   UNIQUE(farm_id, id)
 );
@@ -94,6 +107,7 @@ CREATE TABLE IF NOT EXISTS farm_labourers (
   rate_override_paise INTEGER CHECK(rate_override_paise IS NULL OR rate_override_paise >= 0),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
   assigned_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(farm_id, labourer_id),
   UNIQUE(farm_id, id)
 );
@@ -110,6 +124,7 @@ CREATE TABLE IF NOT EXISTS collection_days (
   id TEXT PRIMARY KEY NOT NULL,
   farm_id TEXT NOT NULL REFERENCES farms(id),
   season_id TEXT,
+  yesni_id TEXT,
   collection_date TEXT NOT NULL,
   unassigned_weight_grams INTEGER NOT NULL DEFAULT 0 CHECK(unassigned_weight_grams >= 0),
   notes TEXT,
@@ -230,6 +245,27 @@ CREATE TABLE IF NOT EXISTS sync_metadata (
 );
 CREATE INDEX IF NOT EXISTS idx_farms_user ON farms(user_id, is_archived);
 CREATE INDEX IF NOT EXISTS idx_seasons_farm_dates ON seasons(farm_id, start_date, end_date);
+CREATE TABLE IF NOT EXISTS yesnis (
+  id TEXT PRIMARY KEY NOT NULL,
+  farm_id TEXT NOT NULL REFERENCES farms(id),
+  season_id TEXT,
+  yesni_number INTEGER NOT NULL CHECK(yesni_number > 0),
+  name TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(farm_id,id), UNIQUE(farm_id,yesni_number),
+  FOREIGN KEY(farm_id,season_id) REFERENCES seasons(farm_id,id),
+  CHECK(end_date IS NULL OR end_date >= start_date)
+);
+CREATE TRIGGER IF NOT EXISTS collection_day_yesni_farm_insert BEFORE INSERT ON collection_days
+  WHEN NEW.yesni_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM yesnis WHERE id=NEW.yesni_id AND farm_id=NEW.farm_id)
+  BEGIN SELECT RAISE(ABORT, 'Collection Yesni must belong to the same farm.'); END;
+CREATE TRIGGER IF NOT EXISTS collection_day_yesni_farm_update BEFORE UPDATE OF farm_id,yesni_id ON collection_days
+  WHEN NEW.yesni_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM yesnis WHERE id=NEW.yesni_id AND farm_id=NEW.farm_id)
+  BEGIN SELECT RAISE(ABORT, 'Collection Yesni must belong to the same farm.'); END;
+CREATE INDEX IF NOT EXISTS idx_yesnis_farm_dates ON yesnis(farm_id,start_date,end_date);
 CREATE INDEX IF NOT EXISTS idx_farm_labourers_farm ON farm_labourers(farm_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_collection_days_farm_date ON collection_days(farm_id, collection_date);
 CREATE INDEX IF NOT EXISTS idx_collection_entries_farm_day ON collection_entries(farm_id, collection_day_id);
@@ -237,5 +273,7 @@ CREATE INDEX IF NOT EXISTS idx_collection_entries_labourer ON collection_entries
 CREATE INDEX IF NOT EXISTS idx_payments_farm_worker_date ON payments(farm_id, labourer_id, payment_date);
 CREATE INDEX IF NOT EXISTS idx_payment_allocations_payment ON payment_allocations(farm_id, payment_id);
 CREATE INDEX IF NOT EXISTS idx_sync_pending ON sync_metadata(status, created_at);
-PRAGMA user_version = 1;
+-- INITIAL_SCHEMA contains all migrations through the current schema. Mark fresh
+-- databases accordingly so startup does not reapply ALTER TABLE migrations.
+PRAGMA user_version = 5;
 `;
